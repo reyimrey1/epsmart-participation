@@ -102,7 +102,7 @@ if(!/^[A-Za-z'-]{2,}$/.test(t)||w.bbox.x0-end>(out.length?2.2:5)*h)break;
 if(out.length&&out[0]===out[0].toUpperCase()&&t!==t.toUpperCase())break;out.push(t);end=w.bbox.x1}
 return{name:out.join(' '),end,y:(p.bbox.y0+p.bbox.y1)/2,h}}
 function arabic(text){const lines=text.replace(/[\u200e\u200f\u202a-\u202e]/g,'').split('\n');
-let l=lines.find(x=>/النسب|الاسم|التلميذ/.test(x))||lines.find(x=>/[\u0621-\u064a]{3}/.test(x))||'';
+let l=lines.find(x=>/النسب|الاسم|التلميذ/.test(x))||'';
 if(/[:：]/.test(l))l=l.slice(Math.max(l.lastIndexOf(':'),l.lastIndexOf('：'))+1);
 return l.split(/\s+/).filter(w=>/^[\u0621-\u0652]{2,}$/.test(w)&&!/^(ان|أن|التلميذ|الاسم|النسب|وا?لنسب)$/.test(w)).join(' ')}
 async function prep(file,y0,y1,x0=0){const b=await createImageBitmap(file),k=3200/b.width,c=document.createElement('canvas');c.width=3200*(1-x0);c.height=b.height*(y1-y0)*k;
@@ -113,10 +113,12 @@ $('f').onchange=async e=>{const files=[...e.target.files];if(!files.length)retur
 en=await Tesseract.createWorker('eng');ar=await Tesseract.createWorker('ara');for(const w of[en,ar])await w.setParameters({tessedit_pageseg_mode:'6'});
 for(let i=0;i<files.length;i++){$('st').textContent=`Lecture ${i+1} sur ${files.length}…`;let c=await prep(files[i],.25,.75),r=(await en.recognize(c)).data,v=fields(r.text),L=latin(r.words);
 if(!v.m||!v.d){c=await prep(files[i],0,1);r=(await en.recognize(c)).data;const u=fields(r.text);L=latin(r.words)||L;for(const k in v)v[k]=v[k]||u[k]}
-let nom='';if(L){if(L.name)v.n=L.name;const s=document.createElement('canvas'),x=L.end+L.h,y=Math.max(0,L.y-2*L.h);
-if(c.width-x>100){s.width=c.width-x;s.height=4*L.h;s.getContext('2d').drawImage(c,x,y,s.width,s.height,0,0,s.width,s.height);nom=arabic((await ar.recognize(s)).data.text)}}
-if(!nom)nom=arabic((await ar.recognize(await prep(files[i],.36,.56,.53))).data.text);if(nom)v.n=nom;
-row(v,URL.createObjectURL(files[i]))}
+if(L&&L.name)v.n=L.name;
+const need=L&&L.name?L.name.split(' ').length:2,ok=s=>s.split(' ').length>=need&&s.split(' ').every(m=>m.length>1);let nom='';
+const tries=[];if(L)for(const k of[2,1.4,2.8]){tries.push(async()=>{const s=document.createElement('canvas'),x=L.end+L.h,y=Math.max(0,L.y-k*L.h);if(c.width-x<100)return'';s.width=c.width-x;s.height=2*k*L.h;s.getContext('2d').drawImage(c,x,y,s.width,s.height,0,0,s.width,s.height);return arabic((await ar.recognize(s)).data.text)})}
+for(const[a,b,x]of[[.36,.56,.53],[.32,.6,.5]])tries.push(async()=>arabic((await ar.recognize(await prep(files[i],a,b,x))).data.text));
+const votes={};let top=0;for(const f of tries){const s=await f();if(!ok(s))continue;votes[s]=(votes[s]||0)+1;if(votes[s]>top){top=votes[s];nom=s}if(top>=3)break}if(nom)v.n=nom;
+row(v,URL.createObjectURL(files[i]));const last=$('rows').lastElementChild;if(top<3&&last){last.dataset.doubt=1;last.querySelector('[data-k=n]').addEventListener('input',()=>delete last.dataset.doubt)}}
 $('st').textContent='Vérifiez chaque champ avec la photo. Champs vides : reprenez la feuille en papier de près (pas un écran), à plat et bien éclairée.'}
 catch(err){$('st').textContent='La lecture a échoué : '+(err.message||err)+'. Ouvrez le fichier dans Chrome avec internet.'}
 finally{if(en)await en.terminate();if(ar)await ar.terminate();e.target.value=''}};
@@ -139,7 +141,7 @@ for(const id in L){const s=$(id),w=document.createElement('div'),g=document.crea
 b.onclick=()=>{s.value=o.value;[...g.children].forEach(x=>x.setAttribute('aria-pressed',x===b));s.dispatchEvent(new Event('change'));refresh()};g.append(b)});
 s.hidden=true;w.append(g);box.before(w);w.append(s)}
 function refresh(){const R=[...$('rows').children];let ok=0;for(const r of R){let b=r.querySelector('.badge');if(!b){b=document.createElement('span');r.append(b)}
-const good=!r.querySelector('.bad')&&/^[\u0621-\u0652 ]{4,}$/.test(r.querySelector('[data-k=n]').value.trim());ok+=good;const c='badge'+(good?' ok':''),t=good?'Validé':'À vérifier';if(b.className!==c)b.className=c;if(b.textContent!==t)b.textContent=t}
+const good=!r.dataset.doubt&&!r.querySelector('.bad')&&/^[\u0621-\u0652 ]{4,}$/.test(r.querySelector('[data-k=n]').value.trim());ok+=good;const c='badge'+(good?' ok':''),t=good?'Validé':'À vérifier';if(b.className!==c)b.className=c;if(b.textContent!==t)b.textContent=t}
 $('n0').textContent=R.length;$('n1').textContent=ok;$('n2').textContent=R.length-ok;
 const A=document.querySelectorAll('nav a');A[0].classList.toggle('done',!!$('tt').value);A[1].classList.toggle('done',R.length>0&&ok===R.length)}
 new MutationObserver(refresh).observe($('rows'),{childList:true});document.addEventListener('input',refresh);
